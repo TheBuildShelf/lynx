@@ -240,7 +240,7 @@ fn make_tray(eng: &Engine, ctx: &egui::Context) -> Option<tray_icon::TrayIcon> {
         }
     };
     let (e1, sw1) = (eng.clone(), show_win.clone());
-    MenuEvent::set_event_handler(Some(move |ev: MenuEvent| match ev.id.0.as_str() {
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| match ev.id.0.as_str() {
         "show" => sw1(),
         "rec" => e1.toggle_record(),
         "rep" => e1.save_replay(),
@@ -252,7 +252,7 @@ fn make_tray(eng: &Engine, ctx: &egui::Context) -> Option<tray_icon::TrayIcon> {
             std::process::exit(0);
         }
         _ => {}
-    }));
+    })));
     TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev { show_win(); }
     }));
