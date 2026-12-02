@@ -4,12 +4,14 @@ mod audio;
 mod config;
 mod engine;
 mod hotkeys;
+mod updater;
 mod winapi;
 
 use config::{Config, HotkeyCfg};
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2};
 use engine::Engine;
 use hotkeys::{Action, Hotkeys, KEYS};
+use updater::{Status as UpdStatus, Updater};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -48,6 +50,7 @@ struct App {
     trim: (f64, f64),
     confirm_delete: Option<PathBuf>,
     tray_ok: bool,
+    upd: Updater,
     #[cfg(windows)]
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -68,10 +71,12 @@ impl App {
         let tray_ok = tray.is_some();
         #[cfg(not(windows))]
         let tray_ok = false;
+        let cfg_auto_update = cfg.auto_update;
         let mut app = Self {
             seen_rev: eng.rev(), eng, hk, hk_err, cfg, tab: Tab::Capture,
             windows: vec![], win_refreshed: None, clips: vec![], clips_rev: u64::MAX, clips_scan: None,
             sel: None, sel_dur: None, trim: (0.0, 0.0), confirm_delete: None, tray_ok,
+            upd: Updater::new(cc.egui_ctx.clone(), cfg_auto_update),
             #[cfg(windows)] _tray: tray,
         };
         app.rebind();
@@ -289,6 +294,22 @@ impl eframe::App for App {
                     if ui.add(b).clicked() { self.tab = t; }
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    match self.upd.get() {
+                        UpdStatus::Ready(path, ver) => {
+                            let busy = rec_since.is_some();
+                            let b = egui::Button::new(RichText::new(format!("⬆ Update to v{ver}")).color(Color32::from_rgb(25, 18, 0)).strong()).fill(GREEN).min_size(Vec2::new(ui.available_width(), 32.0));
+                            if ui.add_enabled(!busy, b).on_hover_text(if busy { "Finish recording first" } else { "Restarts Marten and installs the update" }).clicked() {
+                                QUITTING.store(true, Ordering::SeqCst);
+                                eng.stop_pipeline();
+                                if self.upd.install(&path) { std::process::exit(0); } else { QUITTING.store(false, Ordering::SeqCst); eng.toast("Couldn't start the installer"); }
+                            }
+                        }
+                        UpdStatus::Downloading(got, total) => {
+                            let f = if total > 0 { got as f32 / total as f32 } else { 0.0 };
+                            ui.add(egui::ProgressBar::new(f).desired_width(ui.available_width()).text("Downloading update…"));
+                        }
+                        _ => {}
+                    }
                     let (txt, col) = if let Some(t) = rec_since { (format!("● REC {}", fmt_dur(t.elapsed().as_secs_f64())), RED) }
                         else if running { ("● Buffering".to_string(), GREEN) } else { ("○ Idle".to_string(), DIM) };
                     ui.label(RichText::new(txt).color(col).strong());
@@ -541,6 +562,23 @@ impl App {
                 ui.add(egui::DragValue::new(&mut cap).range(0..=2000).suffix(" GB"));
                 self.cfg.storage_cap_gb = cap;
                 ui.label(RichText::new("(0 = never)").color(DIM).size(12.0));
+            });
+        });
+
+        card(ui, "Updates", |ui| {
+            row_switch(ui, "Download updates automatically", &mut self.cfg.auto_update);
+            *self.upd.auto.lock().unwrap() = self.cfg.auto_update;
+            ui.horizontal(|ui| {
+                let txt = match self.upd.get() {
+                    UpdStatus::Idle => format!("Version {}", updater::VERSION),
+                    UpdStatus::Checking => "Checking for updates…".to_string(),
+                    UpdStatus::UpToDate => format!("Version {} – you're up to date", updater::VERSION),
+                    UpdStatus::Downloading(..) => "Downloading update…".to_string(),
+                    UpdStatus::Ready(_, v) => format!("Version {v} is ready – use the Update button in the sidebar"),
+                    UpdStatus::Error(e) => format!("Version {} – update check failed: {e}", updater::VERSION),
+                };
+                ui.label(RichText::new(txt).color(DIM).size(12.5));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if ui.button("Check now").clicked() { self.upd.check_now(); } });
             });
         });
 

@@ -41,3 +41,5 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\marten.exe"; Description: "Launch Marten"; Flags: nowait postinstall skipifsilent
+; relaunch after a silent (auto-)update
+Filename: "{app}\marten.exe"; Flags: nowait; Check: WizardSilent

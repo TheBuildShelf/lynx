@@ -10,6 +10,7 @@ Lightweight, feature-packed screen recorder for Windows. Record **any window, ga
 - **Library:** browse clips, fast **trim** (no re-encode), **vertical 9:16** export, shrink to **10 / 25 / 50 MB** for Discord, delete
 - **Encoders:** NVIDIA NVENC, AMD AMF, Intel QuickSync, or CPU; H.264 or HEVC; MP4 or MKV
 - **Tray:** lives in the system tray, optional start-hidden, optional storage cap that deletes oldest clips
+- **Auto-updates:** checks GitHub releases, downloads new versions in the background, one click to install
 - Recording is never lost if the game closes mid-capture; Marten saves what it has
 
 ## Build

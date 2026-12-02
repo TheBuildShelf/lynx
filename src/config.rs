@@ -54,6 +54,7 @@ pub struct Config {
     pub storage_cap_gb: u32, // 0 = unlimited
     pub auto_watch: bool,
     pub auto_exes: String,
+    pub auto_update: bool,
     // hotkeys
     pub hk_record: HotkeyCfg,
     pub hk_replay: HotkeyCfg,
@@ -90,6 +91,7 @@ impl Default for Config {
             storage_cap_gb: 0,
             auto_watch: false,
             auto_exes: String::new(),
+            auto_update: true,
             hk_record: HotkeyCfg::new("F9"),
             hk_replay: HotkeyCfg::new("F10"),
             hk_shot: HotkeyCfg::new("F11"),
