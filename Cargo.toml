@@ -1,5 +1,5 @@
 [package]
-name = "marten"
+name = "lynx"
 version = "0.1.0"
 edition = "2021"
 description = "Lightweight, feature-packed recorder for any window, game or screen"

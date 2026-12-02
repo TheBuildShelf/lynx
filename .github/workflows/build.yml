@@ -32,10 +32,10 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:MARTEN_VERSION = $env:GITHUB_REF_NAME.TrimStart('v') }
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:LYNX_VERSION = $env:GITHUB_REF_NAME.TrimStart('v') }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
       - uses: actions/upload-artifact@v4
-        with: { name: Marten-Setup, path: installer/Marten-Setup.exe }
+        with: { name: Lynx-Setup, path: installer/Lynx-Setup.exe }
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
-        with: { files: installer/Marten-Setup.exe }
+        with: { files: installer/Lynx-Setup.exe }

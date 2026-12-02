@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo === Marten installer builder ===
+echo === Lynx installer builder ===
 
 where cargo >nul 2>nul || (
   echo Rust not found. Installing via winget...
@@ -24,14 +24,14 @@ if not exist ffmpeg\ffmpeg.exe (
   powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip; Expand-Archive ff.zip -DestinationPath ffx -Force; New-Item -ItemType Directory -Force ffmpeg | Out-Null; Copy-Item (Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName ffmpeg\ffmpeg.exe; Remove-Item ff.zip,ffx -Recurse -Force" || goto :fail
 )
 
-echo Building Marten (first build takes a few minutes)...
+echo Building Lynx (first build takes a few minutes)...
 cargo build --release || goto :fail
 
 echo Building installer...
 "%ISCC%" installer.iss || goto :fail
 
 echo.
-echo DONE: installer\Marten-Setup.exe
+echo DONE: installer\Lynx-Setup.exe
 explorer installer
 pause & exit /b 0
 

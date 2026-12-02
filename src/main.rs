@@ -221,14 +221,14 @@ fn make_tray(eng: &Engine, ctx: &egui::Context) -> Option<tray_icon::TrayIcon> {
         if d < 14.0 { rgba.extend_from_slice(&[255, if d < 6.0 { 120 } else { 176 }, 32, 255]); } else { rgba.extend_from_slice(&[0, 0, 0, 0]); }
     } }
     let icon = Icon::from_rgba(rgba, 32, 32).ok()?;
-    let show = MenuItem::with_id("show", "Open Marten", true, None);
+    let show = MenuItem::with_id("show", "Open Lynx", true, None);
     let rec = MenuItem::with_id("rec", "Start / stop recording", true, None);
     let rep = MenuItem::with_id("rep", "Save instant replay", true, None);
     let shot = MenuItem::with_id("shot", "Screenshot", true, None);
     let quit = MenuItem::with_id("quit", "Quit", true, None);
     let menu = Menu::new();
     menu.append_items(&[&show, &rec, &rep, &shot, &PredefinedMenuItem::separator(), &quit]).ok()?;
-    let tray = TrayIconBuilder::new().with_icon(icon).with_tooltip("Marten").with_menu(Box::new(menu)).with_menu_on_left_click(false).build().ok()?;
+    let tray = TrayIconBuilder::new().with_icon(icon).with_tooltip("Lynx").with_menu(Box::new(menu)).with_menu_on_left_click(false).build().ok()?;
 
     let show_win = {
         let ctx = ctx.clone();
@@ -284,7 +284,7 @@ impl eframe::App for App {
         // ---------- sidebar ----------
         egui::Panel::left("nav").exact_size(150.0).resizable(false)
             .frame(egui::Frame::new().fill(SIDE).inner_margin(egui::Margin::same(14))).show(ui, |ui| {
-                ui.label(RichText::new("Marten").size(22.0).strong().color(AMBER));
+                ui.label(RichText::new("Lynx").size(22.0).strong().color(AMBER));
                 ui.label(RichText::new("record anything").size(11.5).color(DIM));
                 ui.add_space(14.0);
                 for (t, label) in [(Tab::Capture, "●  Capture"), (Tab::Library, "▤  Library"), (Tab::Settings, "⚙  Settings")] {
@@ -298,7 +298,7 @@ impl eframe::App for App {
                         UpdStatus::Ready(path, ver) => {
                             let busy = rec_since.is_some();
                             let b = egui::Button::new(RichText::new(format!("⬆ Update to v{ver}")).color(Color32::from_rgb(25, 18, 0)).strong()).fill(GREEN).min_size(Vec2::new(ui.available_width(), 32.0));
-                            if ui.add_enabled(!busy, b).on_hover_text(if busy { "Finish recording first" } else { "Restarts Marten and installs the update" }).clicked() {
+                            if ui.add_enabled(!busy, b).on_hover_text(if busy { "Finish recording first" } else { "Restarts Lynx and installs the update" }).clicked() {
                                 QUITTING.store(true, Ordering::SeqCst);
                                 eng.stop_pipeline();
                                 if self.upd.install(&path) { std::process::exit(0); } else { QUITTING.store(false, Ordering::SeqCst); eng.toast("Couldn't start the installer"); }
@@ -601,8 +601,8 @@ fn main() -> eframe::Result {
     let cfg = Config::load();
     let hidden = cfg.start_hidden && cfg.tray;
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([760.0, 640.0]).with_min_inner_size([620.0, 480.0]).with_title("Marten").with_visible(!hidden),
+        viewport: egui::ViewportBuilder::default().with_inner_size([760.0, 640.0]).with_min_inner_size([620.0, 480.0]).with_title("Lynx").with_visible(!hidden),
         ..Default::default()
     };
-    eframe::run_native("Marten", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("Lynx", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

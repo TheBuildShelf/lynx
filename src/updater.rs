@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const REPO: &str = "TheBuildShelf/marten";
+const REPO: &str = "TheBuildShelf/lynx";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, PartialEq)]
@@ -75,21 +75,21 @@ impl Updater {
 
     fn check_and_download(&self) -> Result<Option<(PathBuf, String)>, String> {
         let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-        let mut resp = ureq::get(&url).header("User-Agent", "Marten-Updater").header("Accept", "application/vnd.github+json").call().map_err(|e| e.to_string())?;
+        let mut resp = ureq::get(&url).header("User-Agent", "Lynx-Updater").header("Accept", "application/vnd.github+json").call().map_err(|e| e.to_string())?;
         let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
         let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
         let tag = v["tag_name"].as_str().ok_or("no release found")?.to_string();
         if !newer(&tag, VERSION) { return Ok(None); }
-        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some("Marten-Setup.exe")))
+        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some("Lynx-Setup.exe")))
             .and_then(|x| x["browser_download_url"].as_str()).ok_or("release has no installer yet")?.to_string();
         let ver = tag.trim_start_matches('v').to_string();
 
         let dir = data_dir().join("updates");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let dest = dir.join(format!("Marten-Setup-{ver}.exe"));
+        let dest = dir.join(format!("Lynx-Setup-{ver}.exe"));
         if dest.is_file() { return Ok(Some((dest, ver))); }
-        let part = dir.join(format!("Marten-Setup-{ver}.part"));
-        let resp = ureq::get(&asset).header("User-Agent", "Marten-Updater").call().map_err(|e| e.to_string())?;
+        let part = dir.join(format!("Lynx-Setup-{ver}.part"));
+        let resp = ureq::get(&asset).header("User-Agent", "Lynx-Updater").call().map_err(|e| e.to_string())?;
         let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         let mut rd = resp.into_body().into_reader();
         let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
@@ -110,7 +110,7 @@ impl Updater {
         Ok(Some((dest, ver)))
     }
 
-    /// Launch the downloaded installer silently; it closes Marten, updates, and relaunches it.
+    /// Launch the downloaded installer silently; it closes Lynx, updates, and relaunches it.
     pub fn install(&self, installer: &PathBuf) -> bool {
         let mut c = std::process::Command::new(installer);
         c.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]);

@@ -64,7 +64,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            out_dir: dirs::video_dir().unwrap_or_else(|| PathBuf::from(".")).join("Marten"),
+            out_dir: dirs::video_dir().unwrap_or_else(|| PathBuf::from(".")).join("Lynx"),
             preset: "balanced".into(),
             fps: 60,
             bitrate_mbps: 18,
@@ -117,11 +117,11 @@ impl Config {
 }
 
 pub fn data_dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("Marten")
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("Lynx")
 }
 
 fn cfg_path() -> PathBuf {
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Marten").join("config.json")
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Lynx").join("config.json")
 }
 
 impl Config {
