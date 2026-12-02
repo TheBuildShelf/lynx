@@ -18,7 +18,8 @@ jobs:
         run: |
           $v = $env:GITHUB_REF_NAME.TrimStart('v')
           $c = Get-Content Cargo.toml -Raw
-          $c = [regex]::Replace($c, '(?m)^version = ".*"', "version = `"$v`"", 1)
+          $re = [regex]::new('(?m)^version = ".*"')
+          $c = $re.Replace($c, "version = `"$v`"", 1)
           Set-Content Cargo.toml $c -NoNewline
       - run: cargo build --release
       - name: Fetch FFmpeg to bundle
