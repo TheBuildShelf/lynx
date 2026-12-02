@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-const BG: Color32 = Color32::from_rgb(15, 15, 17);
-const SIDE: Color32 = Color32::from_rgb(20, 20, 23);
-const CARD: Color32 = Color32::from_rgb(26, 26, 30);
+const BG: Color32 = Color32::from_rgb(13, 13, 16);
+const SIDE: Color32 = Color32::from_rgb(18, 18, 22);
+const LINE: Color32 = Color32::from_rgb(40, 40, 48);
+const CARD: Color32 = Color32::from_rgb(23, 23, 28);
 const CARD_HI: Color32 = Color32::from_rgb(38, 38, 44);
 const TEXT: Color32 = Color32::from_rgb(235, 235, 240);
 const DIM: Color32 = Color32::from_rgb(140, 140, 152);
@@ -122,25 +123,37 @@ fn style(ctx: &egui::Context) {
     v.widgets.inactive.weak_bg_fill = CARD_HI;
     v.widgets.hovered.bg_fill = Color32::from_rgb(50, 50, 58);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(50, 50, 58);
-    v.widgets.noninteractive.bg_stroke = Stroke::NONE;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     v.widgets.inactive.bg_stroke = Stroke::NONE;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, AMBER.gamma_multiply(0.5));
     v.selection.bg_fill = AMBER.gamma_multiply(0.30);
     v.selection.stroke = Stroke::new(1.0, AMBER);
     ctx.set_visuals(v);
     ctx.global_style_mut(|s| {
-        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.item_spacing = Vec2::new(8.0, 9.0);
+        s.spacing.slider_width = 200.0;
         s.spacing.button_padding = Vec2::new(12.0, 7.0);
     });
 }
 
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new().fill(CARD).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+    egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(title.to_uppercase()).size(11.0).color(DIM).strong());
-        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(3.0, 12.0), egui::Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(2), AMBER);
+            ui.label(RichText::new(title.to_uppercase()).size(11.0).color(DIM).strong());
+        });
+        ui.add_space(4.0);
         add(ui);
     });
-    ui.add_space(2.0);
+    ui.add_space(6.0);
+}
+
+fn pill(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
+    let b = egui::Button::new(RichText::new(label).size(13.0).color(if on { Color32::from_rgb(25, 18, 0) } else { TEXT }).strong())
+        .fill(if on { AMBER } else { CARD_HI }).corner_radius(CornerRadius::same(16)).min_size(Vec2::new(0.0, 28.0));
+    ui.add(b)
 }
 
 fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
@@ -168,7 +181,7 @@ fn chips<T: PartialEq + Clone>(ui: &mut egui::Ui, cur: &mut T, opts: &[(T, &str)
     let mut ch = false;
     ui.horizontal_wrapped(|ui| {
         for (v, l) in opts {
-            if ui.selectable_label(*cur == *v, *l).clicked() { *cur = v.clone(); ch = true; }
+            if pill(ui, *cur == *v, l).clicked() { *cur = v.clone(); ch = true; }
         }
     });
     ch
@@ -282,22 +295,31 @@ impl eframe::App for App {
         if rec_since.is_some() || toast.is_some() || dl.is_some() || jobs > 0 { ctx.request_repaint_after(Duration::from_millis(250)); }
 
         // ---------- sidebar ----------
-        egui::Panel::left("nav").exact_size(150.0).resizable(false)
+        egui::Panel::left("nav").exact_size(158.0).resizable(false)
             .frame(egui::Frame::new().fill(SIDE).inner_margin(egui::Margin::same(14))).show(ui, |ui| {
-                ui.label(RichText::new("Lynx").size(22.0).strong().color(AMBER));
-                ui.label(RichText::new("record anything").size(11.5).color(DIM));
-                ui.add_space(14.0);
-                for (t, label) in [(Tab::Capture, "●  Capture"), (Tab::Library, "▤  Library"), (Tab::Settings, "⚙  Settings")] {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(8), AMBER);
+                    ui.painter().circle_filled(r.center(), 6.0, Color32::from_rgb(25, 18, 0));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("Lynx").size(18.0).strong());
+                        ui.label(RichText::new("record anything").size(10.5).color(DIM));
+                    });
+                });
+                ui.add_space(18.0);
+                for (t, label) in [(Tab::Capture, "Capture"), (Tab::Library, "Library"), (Tab::Settings, "Settings")] {
                     let sel = self.tab == t;
-                    let b = egui::Button::new(RichText::new(label).size(14.5).color(if sel { Color32::from_rgb(25, 18, 0) } else { TEXT }))
-                        .fill(if sel { AMBER } else { Color32::TRANSPARENT }).min_size(Vec2::new(ui.available_width(), 36.0)).corner_radius(CornerRadius::same(9));
+                    let b = egui::Button::new(RichText::new(label).size(14.5).strong().color(if sel { AMBER } else { DIM }))
+                        .fill(if sel { AMBER.gamma_multiply(0.14) } else { Color32::TRANSPARENT }).stroke(if sel { Stroke::new(1.0, AMBER.gamma_multiply(0.45)) } else { Stroke::NONE })
+                        .min_size(Vec2::new(ui.available_width(), 38.0)).corner_radius(CornerRadius::same(10));
                     if ui.add(b).clicked() { self.tab = t; }
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     match self.upd.get() {
                         UpdStatus::Ready(path, ver) => {
                             let busy = rec_since.is_some();
-                            let b = egui::Button::new(RichText::new(format!("⬆ Update to v{ver}")).color(Color32::from_rgb(25, 18, 0)).strong()).fill(GREEN).min_size(Vec2::new(ui.available_width(), 32.0));
+                            let b = egui::Button::new(RichText::new(format!("Update to v{ver}")).color(Color32::from_rgb(25, 18, 0)).strong()).fill(GREEN).min_size(Vec2::new(ui.available_width(), 32.0));
                             if ui.add_enabled(!busy, b).on_hover_text(if busy { "Finish recording first" } else { "Restarts Lynx and installs the update" }).clicked() {
                                 QUITTING.store(true, Ordering::SeqCst);
                                 eng.stop_pipeline();
@@ -310,9 +332,12 @@ impl eframe::App for App {
                         }
                         _ => {}
                     }
-                    let (txt, col) = if let Some(t) = rec_since { (format!("● REC {}", fmt_dur(t.elapsed().as_secs_f64())), RED) }
-                        else if running { ("● Buffering".to_string(), GREEN) } else { ("○ Idle".to_string(), DIM) };
-                    ui.label(RichText::new(txt).color(col).strong());
+                    let (txt, col) = if let Some(t) = rec_since { (format!("REC  {}", fmt_dur(t.elapsed().as_secs_f64())), RED) }
+                        else if running { ("Buffering".to_string(), GREEN) } else { ("Idle".to_string(), DIM) };
+                    egui::Frame::new().fill(col.gamma_multiply(0.14)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(txt).color(col).strong());
+                    });
                     if running && !src_label.is_empty() { ui.label(RichText::new(src_label).color(DIM).size(11.5)); }
                 });
             });
@@ -365,20 +390,20 @@ impl App {
     fn capture_tab(&mut self, ui: &mut egui::Ui, eng: &Engine, running: bool, rec_since: Option<Instant>, rec_bytes: u64) {
         // ----- main buttons -----
         ui.columns(3, |cols| {
-            let (label, col) = if rec_since.is_some() { (format!("■  {}", fmt_dur(rec_since.unwrap().elapsed().as_secs_f64())), RED) } else { (s("●  Record"), RED.gamma_multiply(0.9)) };
+            let (label, col) = if rec_since.is_some() { (format!("Stop  {}", fmt_dur(rec_since.unwrap().elapsed().as_secs_f64())), RED) } else { (s("Record"), RED.gamma_multiply(0.9)) };
             let w = cols[0].available_width();
-            if cols[0].add(egui::Button::new(RichText::new(label).size(17.0).strong().color(Color32::WHITE)).fill(col).min_size(Vec2::new(w, 58.0)).corner_radius(CornerRadius::same(12))).clicked() { eng.toggle_record(); }
+            if cols[0].add(egui::Button::new(RichText::new(label).size(18.0).strong().color(Color32::WHITE)).fill(col).min_size(Vec2::new(w, 72.0)).corner_radius(CornerRadius::same(16))).clicked() { eng.toggle_record(); }
             cols[0].vertical_centered(|ui| ui.label(RichText::new(if let Some(_) = rec_since { format!("{:.0} MB  ·  {}", rec_bytes as f64 / 1e6, self.cfg.hk_record.label()) } else { self.cfg.hk_record.label() }).color(DIM).size(11.5)));
 
             let w = cols[1].available_width();
-            if cols[1].add_enabled(running, egui::Button::new(RichText::new("⟲  Replay").size(17.0).strong().color(Color32::from_rgb(25, 18, 0))).fill(AMBER).min_size(Vec2::new(w, 58.0)).corner_radius(CornerRadius::same(12))).clicked() { eng.save_replay(); }
+            if cols[1].add_enabled(running, egui::Button::new(RichText::new("Save replay").size(18.0).strong().color(Color32::from_rgb(25, 18, 0))).fill(AMBER).min_size(Vec2::new(w, 72.0)).corner_radius(CornerRadius::same(16))).clicked() { eng.save_replay(); }
             cols[1].vertical_centered(|ui| ui.label(RichText::new(format!("last {}  ·  {}", if self.cfg.replay_secs < 60 { format!("{}s", self.cfg.replay_secs) } else { format!("{}m", self.cfg.replay_secs / 60) }, self.cfg.hk_replay.label())).color(DIM).size(11.5)));
 
             let w = cols[2].available_width();
-            if cols[2].add_enabled(running, egui::Button::new(RichText::new("◎  Shot").size(17.0).strong()).min_size(Vec2::new(w, 58.0)).corner_radius(CornerRadius::same(12))).clicked() { eng.screenshot(); }
+            if cols[2].add_enabled(running, egui::Button::new(RichText::new("Screenshot").size(18.0).strong()).min_size(Vec2::new(w, 72.0)).corner_radius(CornerRadius::same(16))).clicked() { eng.screenshot(); }
             cols[2].vertical_centered(|ui| ui.label(RichText::new(self.cfg.hk_shot.label()).color(DIM).size(11.5)));
         });
-        ui.add_space(4.0);
+        ui.add_space(10.0);
 
         // ----- source -----
         card(ui, "What to record", |ui| {
@@ -390,7 +415,7 @@ impl App {
             if self.cfg.source_kind == "screen" {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Monitor").color(DIM));
-                    for m in 0..winapi::monitor_count().min(6) { if ui.selectable_label(self.cfg.monitor == m, format!("{}", m + 1)).clicked() { self.cfg.monitor = m; } }
+                    for m in 0..winapi::monitor_count().min(6) { if pill(ui, self.cfg.monitor == m, &format!("{}", m + 1)).clicked() { self.cfg.monitor = m; } }
                 });
             } else {
                 if self.win_refreshed.map(|t| t.elapsed() > Duration::from_secs(4)).unwrap_or(true) { self.refresh_windows(); }
@@ -401,7 +426,7 @@ impl App {
                             if ui.selectable_label(w.exe.eq_ignore_ascii_case(&self.cfg.win_exe) && w.title == self.cfg.win_title, w.label()).clicked() { eng.pick_window(&w); }
                         }
                     });
-                    if ui.button("↻").on_hover_text("Refresh window list").clicked() { self.refresh_windows(); }
+                    if ui.button("Refresh").on_hover_text("Refresh window list").clicked() { self.refresh_windows(); }
                 });
                 ui.label(RichText::new("Tip: start your game first, then pick it here. The game can be in borderless or windowed mode.").color(DIM).size(11.5));
             }
@@ -426,7 +451,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Length").color(DIM));
                 for (v, l) in [(15u32, "15s"), (30, "30s"), (60, "1m"), (120, "2m"), (300, "5m")] {
-                    if ui.selectable_label(self.cfg.replay_secs == v, l).clicked() { self.cfg.replay_secs = v; }
+                    if pill(ui, self.cfg.replay_secs == v, l).clicked() { self.cfg.replay_secs = v; }
                 }
             });
         });
@@ -435,20 +460,22 @@ impl App {
     fn library_tab(&mut self, ui: &mut egui::Ui, eng: &Engine, lib_rev: u64) {
         if self.clips_rev != lib_rev || self.clips_scan.map(|t| t.elapsed() > Duration::from_secs(5)).unwrap_or(true) { self.scan_clips(lib_rev); }
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Clips").size(20.0).strong());
+            ui.label(RichText::new("Clips").size(24.0).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Open folder").clicked() { let _ = std::fs::create_dir_all(&self.cfg.out_dir); open_path(&self.cfg.out_dir); }
                 let total: u64 = self.clips.iter().map(|c| c.size).sum();
                 ui.label(RichText::new(format!("{} clips · {:.1} GB", self.clips.len(), total as f64 / 1e9)).color(DIM));
             });
         });
-        if self.clips.is_empty() { ui.label(RichText::new("Nothing here yet – record or save an instant replay.").color(DIM)); }
+        if self.clips.is_empty() {
+             ui.add_space(30.0);
+            ui.vertical_centered(|ui| { ui.label(RichText::new("No clips yet").size(18.0).strong()); ui.label(RichText::new("Hit Record or save an instant replay and it shows up here.").color(DIM)); }); }
 
         let mut new_sel: Option<PathBuf> = None;
         for c in &self.clips {
             let name = c.path.file_name().unwrap().to_string_lossy().to_string();
             let selected = self.sel.as_ref() == Some(&c.path);
-            let resp = egui::Frame::new().fill(if selected { CARD_HI } else { CARD }).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
+            let resp = egui::Frame::new().fill(if selected { CARD_HI } else { CARD }).stroke(Stroke::new(1.0, if selected { AMBER.gamma_multiply(0.6) } else { LINE })).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(14, 11)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(name).size(13.0));
@@ -471,9 +498,9 @@ impl App {
             card(ui, "Selected clip", |ui| {
                 ui.label(RichText::new(p.file_name().unwrap().to_string_lossy().to_string()).strong());
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("▶ Play").clicked() { open_path(&p); }
-                    if ui.button("📂 Show in folder").clicked() { reveal(&p); }
-                    if ui.button("📱 Vertical 9:16").on_hover_text("Center-crop for Shorts / TikTok / Reels").clicked() { eng.vertical(&p); }
+                    if ui.button("Play").clicked() { open_path(&p); }
+                    if ui.button("Show in folder").clicked() { reveal(&p); }
+                    if ui.button("Vertical 9:16").on_hover_text("Center-crop for Shorts / TikTok / Reels").clicked() { eng.vertical(&p); }
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Shrink for Discord:").color(DIM));
@@ -485,7 +512,7 @@ impl App {
                     ui.add(egui::Slider::new(&mut self.trim.0, 0.0..=d).text("start").custom_formatter(|v, _| fmt_dur(v)));
                     ui.add(egui::Slider::new(&mut self.trim.1, 0.0..=d).text("end").custom_formatter(|v, _| fmt_dur(v)));
                     if self.trim.1 <= self.trim.0 + 0.5 { self.trim.1 = (self.trim.0 + 0.5).min(d); }
-                    if ui.button("✂ Save trimmed copy").on_hover_text("Fast cut without re-encoding (snaps to the nearest keyframe)").clicked() { eng.trim(&p, self.trim.0, self.trim.1); }
+                    if ui.button("Save trimmed copy").on_hover_text("Fast cut without re-encoding (snaps to the nearest keyframe)").clicked() { eng.trim(&p, self.trim.0, self.trim.1); }
                 }
                 ui.separator();
                 if self.confirm_delete.as_ref() == Some(&p) {
@@ -494,13 +521,14 @@ impl App {
                         if ui.button("Yes, delete").clicked() { let _ = std::fs::remove_file(&p); self.sel = None; self.confirm_delete = None; self.clips_scan = None; self.clips_rev = u64::MAX; }
                         if ui.button("Cancel").clicked() { self.confirm_delete = None; }
                     });
-                } else if ui.button(RichText::new("🗑 Delete").color(RED)).clicked() { self.confirm_delete = Some(p.clone()); }
+                } else if ui.button(RichText::new("Delete").color(RED)).clicked() { self.confirm_delete = Some(p.clone()); }
             });
         }
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui, eng: &Engine, ff: &Option<PathBuf>, dl: Option<(u64, u64)>) {
-        ui.label(RichText::new("Settings").size(20.0).strong());
+        ui.label(RichText::new("Settings").size(24.0).strong());
+        ui.add_space(4.0);
 
         card(ui, "Video", |ui| {
             let mut p = self.cfg.preset.clone();
