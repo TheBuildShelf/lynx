@@ -55,6 +55,7 @@ pub struct Config {
     pub auto_watch: bool,
     pub auto_exes: String,
     pub auto_update: bool,
+    pub theme: String,
     // hotkeys
     pub hk_record: HotkeyCfg,
     pub hk_replay: HotkeyCfg,
@@ -92,6 +93,7 @@ impl Default for Config {
             auto_watch: false,
             auto_exes: String::new(),
             auto_update: true,
+            theme: "amber".to_string(),
             hk_record: HotkeyCfg::new("F9"),
             hk_replay: HotkeyCfg::new("F10"),
             hk_shot: HotkeyCfg::new("F11"),
