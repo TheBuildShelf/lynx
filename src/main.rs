@@ -53,6 +53,7 @@ struct App {
     tray_ok: bool,
     upd: Updater,
     compact: bool,
+    dock: bool,
     #[cfg(windows)]
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -78,7 +79,7 @@ impl App {
             seen_rev: eng.rev(), eng, hk, hk_err, cfg, tab: Tab::Capture,
             windows: vec![], win_refreshed: None, clips: vec![], clips_rev: u64::MAX, clips_scan: None,
             sel: None, sel_dur: None, trim: (0.0, 0.0), confirm_delete: None, tray_ok,
-            upd: Updater::new(cc.egui_ctx.clone(), cfg_auto_update), compact: false,
+            upd: Updater::new(cc.egui_ctx.clone(), cfg_auto_update), compact: false, dock: false,
             #[cfg(windows)] _tray: tray,
         };
         app.rebind();
@@ -203,6 +204,21 @@ fn set_compact(ctx: &egui::Context, on: bool) {
     }
 }
 
+fn set_dock(ctx: &egui::Context, on: bool) {
+    use egui::{ViewportCommand as V, WindowLevel};
+    if on {
+        let ms = ctx.input(|i| i.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
+        let (w, h) = (60.0, 340.0);
+        ctx.send_viewport_cmd(V::MinInnerSize(Vec2::new(w, 100.0)));
+        ctx.send_viewport_cmd(V::InnerSize(Vec2::new(w, h)));
+        ctx.send_viewport_cmd(V::Decorations(false));
+        ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::AlwaysOnTop));
+        ctx.send_viewport_cmd(V::OuterPosition(egui::pos2(ms.x - w - 2.0, ((ms.y - h) / 2.0).max(0.0))));
+    } else {
+        set_compact(ctx, false);
+    }
+}
+
 fn s(x: &str) -> String { x.to_string() }
 
 fn open_path(p: &Path) {
@@ -310,6 +326,35 @@ impl eframe::App for App {
         let running = eng.is_running();
         if rec_since.is_some() || toast.is_some() || dl.is_some() || jobs > 0 { ctx.request_repaint_after(Duration::from_millis(250)); }
 
+        // ---------- edge dock ----------
+        if self.dock {
+            let mut expand = false;
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(SIDE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(16)).inner_margin(egui::Margin::symmetric(8, 10))).show(ui, |ui| {
+                let bar = ui.interact(ui.max_rect(), egui::Id::new("dock_drag"), egui::Sense::drag());
+                if bar.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    let recording = rec_since.is_some();
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::click());
+                    ui.painter().circle_stroke(rect.center(), 19.0, Stroke::new(2.0, if recording { RED } else { ACCENT }));
+                    if recording { ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)), CornerRadius::same(3), RED); }
+                    else { ui.painter().circle_filled(rect.center(), 12.0, RED); }
+                    if resp.clicked() { eng.toggle_record(); }
+                    ui.label(RichText::new(if let Some(t) = rec_since { fmt_dur(t.elapsed().as_secs_f64()) } else { s("Ready") }).size(11.0).color(if recording { RED } else { DIM }).strong());
+                    let rl = if self.cfg.replay_secs < 60 { format!("{}s", self.cfg.replay_secs) } else { format!("{}m", self.cfg.replay_secs / 60) };
+                    let b = egui::Button::new(RichText::new(rl).strong().size(12.0).color(Color32::from_rgb(20, 8, 44))).fill(ACCENT).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
+                    if ui.add_enabled(running, b).on_hover_text("Save instant replay").clicked() { eng.save_replay(); }
+                    let b = egui::Button::new(RichText::new("Shot").size(12.0)).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
+                    if ui.add_enabled(running, b).on_hover_text("Screenshot").clicked() { eng.screenshot(); }
+                    let b = egui::Button::new(RichText::new("Open").size(12.0)).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
+                    if ui.add(b).on_hover_text("Back to the full window").clicked() { expand = true; }
+                });
+            });
+            if expand { self.dock = false; set_dock(&ctx, false); }
+            if rec_since.is_some() { ctx.request_repaint_after(Duration::from_millis(250)); }
+            return;
+        }
+
         // ---------- mini bar ----------
         if self.compact {
             let mut expand = false;
@@ -354,6 +399,7 @@ impl eframe::App for App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new("Mini bar").strong()).corner_radius(CornerRadius::same(14))).on_hover_text("Shrink to a small always-on-top bar").clicked() { self.compact = true; set_compact(&ctx, true); }
+                    if ui.add(egui::Button::new(RichText::new("Edge dock").strong()).corner_radius(CornerRadius::same(14))).on_hover_text("Slim strip on the screen edge").clicked() { self.dock = true; set_dock(&ctx, true); }
                     let (txt, col) = if let Some(t) = rec_since { (format!("REC  {}", fmt_dur(t.elapsed().as_secs_f64())), RED) }
                         else if running { ("Buffering".to_string(), GREEN) } else { ("Idle".to_string(), DIM) };
                     egui::Frame::new().fill(col.gamma_multiply(0.16)).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
