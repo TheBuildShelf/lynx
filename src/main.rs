@@ -40,7 +40,7 @@ struct App {
     hk_err: Option<String>,
     cfg: Config,
     seen_rev: u64,
-    tab: Tab,
+    tab: Option<Tab>,
     windows: Vec<winapi::WinInfo>,
     win_refreshed: Option<Instant>,
     clips: Vec<Clip>,
@@ -52,8 +52,8 @@ struct App {
     confirm_delete: Option<PathBuf>,
     tray_ok: bool,
     upd: Updater,
-    compact: bool,
-    dock: bool,
+    placed: u8,
+    open_prev: Option<Tab>,
     #[cfg(windows)]
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -76,10 +76,10 @@ impl App {
         let tray_ok = false;
         let cfg_auto_update = cfg.auto_update;
         let mut app = Self {
-            seen_rev: eng.rev(), eng, hk, hk_err, cfg, tab: Tab::Capture,
+            seen_rev: eng.rev(), eng, hk, hk_err, cfg, tab: None,
             windows: vec![], win_refreshed: None, clips: vec![], clips_rev: u64::MAX, clips_scan: None,
             sel: None, sel_dur: None, trim: (0.0, 0.0), confirm_delete: None, tray_ok,
-            upd: Updater::new(cc.egui_ctx.clone(), cfg_auto_update), compact: false, dock: false,
+            upd: Updater::new(cc.egui_ctx.clone(), cfg_auto_update), placed: 0, open_prev: None,
             #[cfg(windows)] _tray: tray,
         };
         app.rebind();
@@ -189,34 +189,12 @@ fn chips<T: PartialEq + Clone>(ui: &mut egui::Ui, cur: &mut T, opts: &[(T, &str)
     ch
 }
 
-fn set_compact(ctx: &egui::Context, on: bool) {
-    use egui::{ViewportCommand as V, WindowLevel};
-    if on {
-        ctx.send_viewport_cmd(V::MinInnerSize(Vec2::new(300.0, 50.0)));
-        ctx.send_viewport_cmd(V::InnerSize(Vec2::new(500.0, 64.0)));
-        ctx.send_viewport_cmd(V::Decorations(false));
-        ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::AlwaysOnTop));
-    } else {
-        ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::Normal));
-        ctx.send_viewport_cmd(V::Decorations(true));
-        ctx.send_viewport_cmd(V::MinInnerSize(Vec2::new(680.0, 520.0)));
-        ctx.send_viewport_cmd(V::InnerSize(Vec2::new(860.0, 720.0)));
-    }
-}
-
-fn set_dock(ctx: &egui::Context, on: bool) {
-    use egui::{ViewportCommand as V, WindowLevel};
-    if on {
-        let ms = ctx.input(|i| i.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
-        let (w, h) = (60.0, 340.0);
-        ctx.send_viewport_cmd(V::MinInnerSize(Vec2::new(w, 100.0)));
-        ctx.send_viewport_cmd(V::InnerSize(Vec2::new(w, h)));
-        ctx.send_viewport_cmd(V::Decorations(false));
-        ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::AlwaysOnTop));
-        ctx.send_viewport_cmd(V::OuterPosition(egui::pos2(ms.x - w - 2.0, ((ms.y - h) / 2.0).max(0.0))));
-    } else {
-        set_compact(ctx, false);
-    }
+fn layout(ctx: &egui::Context, open: bool) {
+    use egui::ViewportCommand as V;
+    let ms = ctx.input(|i| i.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
+    let (w, h) = if open { (520.0, (ms.y - 100.0).clamp(420.0, 720.0)) } else { (82.0, 440.0) };
+    ctx.send_viewport_cmd(V::InnerSize(Vec2::new(w, h)));
+    ctx.send_viewport_cmd(V::OuterPosition(egui::pos2((ms.x - w - 2.0).max(0.0), ((ms.y - h) / 2.0).max(0.0))));
 }
 
 fn s(x: &str) -> String { x.to_string() }
@@ -326,127 +304,106 @@ impl eframe::App for App {
         let running = eng.is_running();
         if rec_since.is_some() || toast.is_some() || dl.is_some() || jobs > 0 { ctx.request_repaint_after(Duration::from_millis(250)); }
 
-        // ---------- edge dock ----------
-        if self.dock {
-            let mut expand = false;
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(SIDE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(16)).inner_margin(egui::Margin::symmetric(8, 10))).show(ui, |ui| {
-                let bar = ui.interact(ui.max_rect(), egui::Id::new("dock_drag"), egui::Sense::drag());
-                if bar.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+        // ---------- window placement ----------
+        let have_ms = ctx.input(|i| i.viewport().monitor_size).is_some();
+        if self.placed == 0 || (self.placed == 1 && have_ms) {
+            if self.placed == 0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(70.0, 200.0)));
+            }
+            layout(&ctx, self.tab.is_some());
+            self.placed = if have_ms { 2 } else { 1 };
+        }
+        if self.open_prev.is_some() != self.tab.is_some() { layout(&ctx, self.tab.is_some()); }
+        self.open_prev = self.tab;
+
+        let ink = Color32::from_rgb(20, 8, 44);
+        let mut quit = false;
+
+        // ---------- the dock strip ----------
+        egui::Panel::right("strip").exact_size(82.0).resizable(false)
+            .frame(egui::Frame::new().fill(SIDE).stroke(Stroke::new(1.0, LINE)).inner_margin(egui::Margin::symmetric(8, 12))).show(ui, |ui| {
+                let drag = ui.interact(ui.max_rect(), egui::Id::new("dock_drag"), egui::Sense::drag());
+                if drag.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     let recording = rec_since.is_some();
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::click());
-                    ui.painter().circle_stroke(rect.center(), 19.0, Stroke::new(2.0, if recording { RED } else { ACCENT }));
-                    if recording { ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)), CornerRadius::same(3), RED); }
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(42.0), egui::Sense::click());
+                    let hov = if resp.hovered() { 2.0 } else { 0.0 };
+                    ui.painter().circle_stroke(rect.center(), 19.0 + hov, Stroke::new(2.0, if recording { RED } else { ACCENT }));
+                    if recording { ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), Vec2::splat(15.0)), CornerRadius::same(3), RED); }
                     else { ui.painter().circle_filled(rect.center(), 12.0, RED); }
-                    if resp.clicked() { eng.toggle_record(); }
-                    ui.label(RichText::new(if let Some(t) = rec_since { fmt_dur(t.elapsed().as_secs_f64()) } else { s("Ready") }).size(11.0).color(if recording { RED } else { DIM }).strong());
-                    let rl = if self.cfg.replay_secs < 60 { format!("{}s", self.cfg.replay_secs) } else { format!("{}m", self.cfg.replay_secs / 60) };
-                    let b = egui::Button::new(RichText::new(rl).strong().size(12.0).color(Color32::from_rgb(20, 8, 44))).fill(ACCENT).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
-                    if ui.add_enabled(running, b).on_hover_text("Save instant replay").clicked() { eng.save_replay(); }
-                    let b = egui::Button::new(RichText::new("Shot").size(12.0)).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
-                    if ui.add_enabled(running, b).on_hover_text("Screenshot").clicked() { eng.screenshot(); }
-                    let b = egui::Button::new(RichText::new("Open").size(12.0)).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(42.0, 32.0));
-                    if ui.add(b).on_hover_text("Back to the full window").clicked() { expand = true; }
-                });
-            });
-            if expand { self.dock = false; set_dock(&ctx, false); }
-            if rec_since.is_some() { ctx.request_repaint_after(Duration::from_millis(250)); }
-            return;
-        }
+                    if resp.on_hover_text(format!("Record / stop ({})", self.cfg.hk_record.label())).clicked() { eng.toggle_record(); }
+                    ui.label(RichText::new(if let Some(t) = rec_since { fmt_dur(t.elapsed().as_secs_f64()) } else if running { s("Buffer") } else { s("Idle") })
+                        .size(11.0).strong().color(if recording { RED } else if running { GREEN } else { DIM }));
 
-        // ---------- mini bar ----------
-        if self.compact {
-            let mut expand = false;
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(SIDE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| {
-                let bar = ui.interact(ui.max_rect(), egui::Id::new("minibar_drag"), egui::Sense::drag());
-                if bar.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
-                ui.horizontal_centered(|ui| {
-                    let recording = rec_since.is_some();
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::click());
-                    ui.painter().circle_stroke(rect.center(), 18.0, Stroke::new(2.0, if recording { RED } else { ACCENT }));
-                    if recording { ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)), CornerRadius::same(3), RED); }
-                    else { ui.painter().circle_filled(rect.center(), 11.0, RED); }
-                    if resp.clicked() { eng.toggle_record(); }
-                    ui.label(RichText::new(if let Some(t) = rec_since { fmt_dur(t.elapsed().as_secs_f64()) } else { s("Ready") }).size(16.0).strong());
                     let rl = if self.cfg.replay_secs < 60 { format!("{}s", self.cfg.replay_secs) } else { format!("{}m", self.cfg.replay_secs / 60) };
-                    let b = egui::Button::new(RichText::new(format!("Clip {rl}")).strong().color(Color32::from_rgb(20, 8, 44))).fill(ACCENT).corner_radius(CornerRadius::same(16));
-                    if ui.add_enabled(running, b).clicked() { eng.save_replay(); }
-                    if ui.add_enabled(running, egui::Button::new("Shot").corner_radius(CornerRadius::same(16))).clicked() { eng.screenshot(); }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Expand").corner_radius(CornerRadius::same(16))).clicked() { expand = true; }
-                    });
-                });
-            });
-            if expand { self.compact = false; set_compact(&ctx, false); }
-            if rec_since.is_some() { ctx.request_repaint_after(Duration::from_millis(250)); }
-            return;
-        }
+                    let b = egui::Button::new(RichText::new(rl).strong().size(12.5).color(ink)).fill(ACCENT).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(60.0, 34.0));
+                    if ui.add_enabled(running, b).on_hover_text(format!("Save instant replay ({})", self.cfg.hk_replay.label())).clicked() { eng.save_replay(); }
+                    let b = egui::Button::new(RichText::new("Shot").size(12.5)).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(60.0, 34.0));
+                    if ui.add_enabled(running, b).on_hover_text(format!("Screenshot ({})", self.cfg.hk_shot.label())).clicked() { eng.screenshot(); }
 
-        // ---------- top bar ----------
-        egui::Panel::top("bar").frame(egui::Frame::new().fill(SIDE).stroke(Stroke::new(1.0, LINE)).inner_margin(egui::Margin::symmetric(18, 12))).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 14.0, ACCENT);
-                ui.painter().circle_filled(r.center(), 6.0, Color32::from_rgb(20, 8, 44));
-                ui.label(RichText::new("Lynx").size(20.0).strong());
-                ui.add_space(22.0);
-                for (t, label) in [(Tab::Capture, "Capture"), (Tab::Library, "Library"), (Tab::Settings, "Settings")] {
-                    let sel = self.tab == t;
-                    let b = egui::Button::new(RichText::new(label).size(14.0).strong().color(if sel { Color32::from_rgb(20, 8, 44) } else { DIM }))
-                        .fill(if sel { ACCENT } else { Color32::TRANSPARENT }).corner_radius(CornerRadius::same(18)).min_size(Vec2::new(86.0, 32.0));
-                    if ui.add(b).clicked() { self.tab = t; }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("Mini bar").strong()).corner_radius(CornerRadius::same(14))).on_hover_text("Shrink to a small always-on-top bar").clicked() { self.compact = true; set_compact(&ctx, true); }
-                    if ui.add(egui::Button::new(RichText::new("Edge dock").strong()).corner_radius(CornerRadius::same(14))).on_hover_text("Slim strip on the screen edge").clicked() { self.dock = true; set_dock(&ctx, true); }
-                    let (txt, col) = if let Some(t) = rec_since { (format!("REC  {}", fmt_dur(t.elapsed().as_secs_f64())), RED) }
-                        else if running { ("Buffering".to_string(), GREEN) } else { ("Idle".to_string(), DIM) };
-                    egui::Frame::new().fill(col.gamma_multiply(0.16)).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-                        ui.label(RichText::new(txt).color(col).strong());
-                    });
-                    match self.upd.get() {
-                        UpdStatus::Ready(path, ver) => {
-                            let busy = rec_since.is_some();
-                            let b = egui::Button::new(RichText::new(format!("Update to v{ver}")).color(Color32::from_rgb(20, 8, 44)).strong()).fill(GREEN).corner_radius(CornerRadius::same(14));
-                            if ui.add_enabled(!busy, b).on_hover_text(if busy { "Finish recording first" } else { "Restarts Lynx and installs the update" }).clicked() {
-                                QUITTING.store(true, Ordering::SeqCst);
-                                eng.stop_pipeline();
-                                if self.upd.install(&path) { std::process::exit(0); } else { QUITTING.store(false, Ordering::SeqCst); eng.toast("Couldn't start the installer"); }
-                            }
-                        }
-                        UpdStatus::Downloading(got, total) => {
-                            let f = if total > 0 { got as f32 / total as f32 } else { 0.0 };
-                            ui.add(egui::ProgressBar::new(f).desired_width(140.0).text("Updating…"));
-                        }
-                        _ => {}
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+                    for (t, label, tip) in [(Tab::Capture, "Setup", "Source, audio and instant replay"), (Tab::Library, "Clips", "Your recordings"), (Tab::Settings, "More", "Settings")] {
+                        let sel = self.tab == Some(t);
+                        let b = egui::Button::new(RichText::new(label).size(12.0).strong().color(if sel { ink } else { TEXT }))
+                            .fill(if sel { ACCENT } else { CARD_HI }).corner_radius(CornerRadius::same(12)).min_size(Vec2::new(60.0, 34.0));
+                        if ui.add(b).on_hover_text(tip).clicked() { self.tab = if sel { None } else { Some(t) }; }
                     }
-                    if running && !src_label.is_empty() { ui.label(RichText::new(src_label).color(DIM).size(12.0)); }
+
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                        let b = egui::Button::new(RichText::new("Quit").size(11.5).color(RED)).fill(Color32::TRANSPARENT).corner_radius(CornerRadius::same(10)).min_size(Vec2::new(60.0, 26.0));
+                        if ui.add(b).on_hover_text("Close Lynx").clicked() { quit = true; }
+                        match self.upd.get() {
+                            UpdStatus::Ready(path, ver) => {
+                                let busy = rec_since.is_some();
+                                let b = egui::Button::new(RichText::new("Update").color(ink).strong().size(11.5)).fill(GREEN).corner_radius(CornerRadius::same(10)).min_size(Vec2::new(60.0, 28.0));
+                                if ui.add_enabled(!busy, b).on_hover_text(if busy { s("Finish recording first") } else { format!("Install v{ver} and restart") }).clicked() {
+                                    QUITTING.store(true, Ordering::SeqCst);
+                                    eng.stop_pipeline();
+                                    if self.upd.install(&path) { std::process::exit(0); } else { QUITTING.store(false, Ordering::SeqCst); eng.toast("Couldn't start the installer"); }
+                                }
+                            }
+                            UpdStatus::Downloading(got, total) => {
+                                let f = if total > 0 { got as f32 / total as f32 } else { 0.0 };
+                                ui.add(egui::ProgressBar::new(f).desired_width(60.0));
+                            }
+                            _ => {}
+                        }
+                    });
                 });
             });
-        });
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(16))).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-
-                // messages
-                if let Some(e) = &error {
-                    egui::Frame::new().fill(RED.gamma_multiply(0.15)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(e).color(RED).size(12.5));
-                    });
-                }
-                if let Some((t, _)) = &toast { ui.label(RichText::new(t).color(ACCENT).strong()); }
-                if jobs > 0 { ui.label(RichText::new("Working…").color(DIM)); }
-
-                match self.tab {
-                    Tab::Capture => self.capture_tab(ui, &eng, running, rec_since, rec_bytes),
-                    Tab::Library => self.library_tab(ui, &eng, lib_rev),
-                    Tab::Settings => self.settings_tab(ui, &eng, &ff, dl),
-                }
+        // ---------- the flyout panel ----------
+        if let Some(tab) = self.tab {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(14))).show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if let Some(e) = &error {
+                        egui::Frame::new().fill(RED.gamma_multiply(0.15)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(e).color(RED).size(12.5));
+                        });
+                    }
+                    if let Some((t, _)) = &toast { ui.label(RichText::new(t).color(ACCENT).strong()); }
+                    if jobs > 0 { ui.label(RichText::new("Working…").color(DIM)); }
+                    if running && !src_label.is_empty() { ui.label(RichText::new(format!("Capturing: {src_label}")).color(DIM).size(12.0)); }
+                    match tab {
+                        Tab::Capture => self.capture_tab(ui, &eng, running, rec_since, rec_bytes),
+                        Tab::Library => self.library_tab(ui, &eng, lib_rev),
+                        Tab::Settings => self.settings_tab(ui, &eng, &ff, dl),
+                    }
+                });
             });
-        });
+        }
+
+        if quit {
+            QUITTING.store(true, Ordering::SeqCst);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
 
         // push UI edits back to the engine
         let cur = eng.cfg();
@@ -472,55 +429,6 @@ impl eframe::App for App {
 
 impl App {
     fn capture_tab(&mut self, ui: &mut egui::Ui, eng: &Engine, running: bool, rec_since: Option<Instant>, rec_bytes: u64) {
-        // ----- tiles -----
-        let recording = rec_since.is_some();
-        let rl = if self.cfg.replay_secs < 60 { format!("{}s", self.cfg.replay_secs) } else { format!("{}m", self.cfg.replay_secs / 60) };
-        let total_w = ui.available_width();
-        let gap = 10.0;
-        let (w1, w2) = ((total_w - 2.0 * gap) * 0.5, (total_w - 2.0 * gap) * 0.25);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            let big = |ui: &mut egui::Ui, w: f32, fill: Color32, key: String, title: String, sub: String, fg: Color32, enabled: bool| -> bool {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 120.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
-                let hov = if enabled && resp.hovered() { 1.0 } else { 0.0 };
-                let f = if enabled { fill } else { fill.gamma_multiply(0.35) };
-                ui.painter().rect_filled(rect, CornerRadius::same(18), f.lerp_to_gamma(Color32::WHITE, hov * 0.08));
-                ui.painter().text(rect.left_top() + Vec2::new(16.0, 14.0), egui::Align2::LEFT_TOP, key, egui::FontId::proportional(12.0), fg.gamma_multiply(0.8));
-                ui.painter().text(rect.left_bottom() + Vec2::new(16.0, -56.0), egui::Align2::LEFT_TOP, title, egui::FontId::proportional(21.0), fg);
-                ui.painter().text(rect.left_bottom() + Vec2::new(16.0, -14.0), egui::Align2::LEFT_BOTTOM, sub, egui::FontId::proportional(12.0), fg.gamma_multiply(0.75));
-                enabled && resp.clicked()
-            };
-            let (rt, rs) = if let Some(t) = rec_since { (format!("Stop  {}", fmt_dur(t.elapsed().as_secs_f64())), format!("{:.0} MB written", rec_bytes as f64 / 1e6)) } else { (s("Record"), s("Full quality, any program")) };
-            if big(ui, w1, RED, self.cfg.hk_record.label(), rt, rs, Color32::WHITE, true) { eng.toggle_record(); }
-            if big(ui, w2, ACCENT, self.cfg.hk_replay.label(), format!("Replay {rl}"), s("Save what just happened"), Color32::from_rgb(20, 8, 44), running) { eng.save_replay(); }
-            if big(ui, w2, CARD_HI, self.cfg.hk_shot.label(), s("Screenshot"), s("Instant still"), TEXT, running) { eng.screenshot(); }
-        });
-        let _ = recording;
-        ui.add_space(8.0);
-        let lib_rev = eng.0.st.lock().unwrap().library_rev;
-        if self.clips_rev != lib_rev || self.clips_scan.map(|t| t.elapsed() > Duration::from_secs(8)).unwrap_or(true) { self.scan_clips(lib_rev); }
-        if !self.clips.is_empty() {
-            ui.label(RichText::new("RECENT CLIPS").size(11.0).color(DIM).strong());
-            let n = self.clips.len().min(4);
-            let cw = (ui.available_width() - gap * (n as f32 - 1.0)) / n as f32;
-            let mut open: Option<PathBuf> = None;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for c in self.clips.iter().take(n) {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(cw, 70.0), egui::Sense::click());
-                    ui.painter().rect_filled(rect, CornerRadius::same(12), if resp.hovered() { CARD_HI } else { CARD });
-                    ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-                    let name = c.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                    let name: String = if name.chars().count() > 22 { name.chars().take(21).collect::<String>() + "…" } else { name };
-                    ui.painter().text(rect.left_top() + Vec2::new(12.0, 12.0), egui::Align2::LEFT_TOP, name, egui::FontId::proportional(12.5), TEXT);
-                    ui.painter().text(rect.left_bottom() + Vec2::new(12.0, -10.0), egui::Align2::LEFT_BOTTOM, format!("{:.0} MB · {}", c.size as f64 / 1e6, ago(c.modified)), egui::FontId::proportional(11.5), DIM);
-                    if resp.clicked() { open = Some(c.path.clone()); }
-                }
-            });
-            if let Some(p) = open { open_path(&p); }
-            ui.add_space(8.0);
-        }
-
         // ----- source -----
         card(ui, "What to record", |ui| {
             let mut kind = self.cfg.source_kind.clone();
@@ -745,7 +653,7 @@ fn main() -> eframe::Result {
     let cfg = Config::load();
     let hidden = cfg.start_hidden && cfg.tray;
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([860.0, 720.0]).with_min_inner_size([680.0, 520.0]).with_title("Lynx").with_visible(!hidden),
+        viewport: egui::ViewportBuilder::default().with_inner_size([82.0, 440.0]).with_decorations(false).with_always_on_top().with_title("Lynx").with_visible(!hidden),
         ..Default::default()
     };
     eframe::run_native("Lynx", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
