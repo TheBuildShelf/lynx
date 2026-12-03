@@ -238,7 +238,7 @@ impl Engine {
         let mut a: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "warning".into(), "-y".into()];
         let push = |a: &mut Vec<String>, xs: &[&str]| a.extend(xs.iter().map(|s| s.to_string()));
         if has_audio {
-            push(&mut a, &["-thread_queue_size", "1024", "-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CH.to_string(), "-i", "pipe:0"]);
+            push(&mut a, &["-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CH.to_string(), "-i", "pipe:0"]);
         }
         let cursor = if cfg.cursor { 1 } else { 0 };
         let graph = if cfg.source_kind != "window" && cfg.compat_capture {
