@@ -429,7 +429,10 @@ impl eframe::App for App {
 
         // push UI edits back to the engine
         let cur = eng.cfg();
-        if self.cfg != cur {
+        if eng.rev() != self.seen_rev {
+            self.cfg = cur;
+            self.seen_rev = eng.rev();
+        } else if self.cfg != cur {
             let hk_changed = self.cfg.hk_record != cur.hk_record || self.cfg.hk_replay != cur.hk_replay || self.cfg.hk_shot != cur.hk_shot;
             eng.set_cfg(self.cfg.clone());
             if hk_changed { self.rebind(); }
